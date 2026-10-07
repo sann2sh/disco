@@ -43,19 +43,27 @@ echo "   ██████╔╝██║███████║╚███�
 echo "   ╚═════╝ ╚═╝╚══════╝ ╚═════╝ ╚═════╝ "
 echo -e "${NC}   audio-reactive ASUS TUF keyboard backlight\n"
 
-# ── Locate Python ─────────────────────────────────────────────────────────────
-section "Checking Python"
-PYTHON=$(command -v python3 2>/dev/null || command -v python 2>/dev/null) \
+# ── Locate Python & Setup Virtual Environment ────────────────────────────────
+section "Setting up Python virtual environment"
+SYS_PYTHON=$(command -v python3 2>/dev/null || command -v python 2>/dev/null) \
     || error "Python not found. Install python3 and try again."
-PYTHON_VER=$("$PYTHON" -c "import sys; print('.'.join(map(str,sys.version_info[:2])))")
-info "Python $PYTHON_VER at $PYTHON"
+PYTHON_VER=$("$SYS_PYTHON" -c "import sys; print('.'.join(map(str,sys.version_info[:2])))")
+info "Python $PYTHON_VER at $SYS_PYTHON"
 [[ "$PYTHON_VER" < "3.10" ]] && error "Python 3.10+ required (got $PYTHON_VER)"
+
+VENV_DIR="$INSTALL_DIR/venv"
+mkdir -p "$INSTALL_DIR"
+if [[ ! -d "$VENV_DIR" ]]; then
+    "$SYS_PYTHON" -m venv "$VENV_DIR" || error "Failed to create virtual environment. Ensure python3-venv is installed."
+    info "Created virtual environment at $VENV_DIR"
+fi
+VENV_PYTHON="$VENV_DIR/bin/python"
 
 # ── Install Python deps ───────────────────────────────────────────────────────
 section "Installing Python dependencies"
-"$PYTHON" -m pip install --quiet --upgrade soundcard numpy \
-    || error "pip install failed. Make sure pip is available."
-info "soundcard + numpy ready"
+"$VENV_PYTHON" -m pip install --quiet --upgrade soundcard numpy \
+    || error "pip install failed inside virtual environment."
+info "soundcard + numpy ready in venv"
 
 # ── Get disco source files ────────────────────────────────────────────────────
 section "Downloading disco"
@@ -89,7 +97,7 @@ info "Files copied"
 # Launcher wrapper in ~/.local/bin
 cat > "$BIN_DIR/disco" << WRAPPER
 #!/bin/bash
-exec "$PYTHON" "$INSTALL_DIR/disco.py" "\$@"
+exec "$VENV_PYTHON" "$INSTALL_DIR/disco.py" "\$@"
 WRAPPER
 chmod +x "$BIN_DIR/disco"
 info "Launcher: ~/.local/bin/disco"
@@ -105,7 +113,7 @@ info "Non-root sysfs access enabled"
 section "Setting up systemd service"
 mkdir -p "$SERVICE_DIR"
 sed \
-    -e "s|PYTHON_BIN|$PYTHON|g" \
+    -e "s|PYTHON_BIN|$VENV_PYTHON|g" \
     -e "s|DISCO_SCRIPT|$INSTALL_DIR/disco.py|g" \
     -e "s|--beat|$DISCO_ARGS|g" \
     "$INSTALL_DIR/disco.service" > "$SERVICE_DIR/disco.service"
