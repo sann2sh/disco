@@ -19,6 +19,7 @@ GITHUB_BRANCH="main"
 BASE_URL="https://raw.githubusercontent.com/$GITHUB_USER/$GITHUB_REPO/$GITHUB_BRANCH"
 
 DISCO_ARGS="${DISCO_ARGS:---beat}"   # override with env var if needed
+DISCO_SHORTCUT="${DISCO_SHORTCUT:-<Control><Alt>d}"  # keyboard shortcut to toggle on/off
 INSTALL_DIR="$HOME/.local/lib/disco"
 BIN_DIR="$HOME/.local/bin"
 SERVICE_DIR="$HOME/.config/systemd/user"
@@ -97,10 +98,43 @@ info "Files copied"
 # Launcher wrapper in ~/.local/bin
 cat > "$BIN_DIR/disco" << WRAPPER
 #!/bin/bash
-exec "$VENV_PYTHON" "$INSTALL_DIR/disco.py" "\$@"
+VENV_PYTHON="$VENV_PYTHON"
+INSTALL_DIR="$INSTALL_DIR"
+
+ACTION="\${1:-}"
+if [[ "\$(basename "\$0")" == "disco-toggle" ]]; then
+    ACTION="toggle"
+fi
+
+case "\$ACTION" in
+    toggle)
+        if systemctl --user is-active --quiet disco.service; then
+            systemctl --user stop disco.service
+            command -v notify-send >/dev/null 2>&1 && notify-send -a "disco" -i "input-keyboard" "disco" "Keyboard reactive lighting: OFF"
+            echo "disco service stopped (disabled)."
+        else
+            systemctl --user start disco.service
+            command -v notify-send >/dev/null 2>&1 && notify-send -a "disco" -i "input-keyboard" "disco" "Keyboard reactive lighting: ON"
+            echo "disco service started (enabled)."
+        fi
+        ;;
+    start|stop|restart|status)
+        systemctl --user "\$1" disco.service
+        ;;
+    enable)
+        systemctl --user enable --now disco.service
+        ;;
+    disable)
+        systemctl --user disable --now disco.service
+        ;;
+    *)
+        exec "\$VENV_PYTHON" "\$INSTALL_DIR/disco.py" "\$@"
+        ;;
+esac
 WRAPPER
 chmod +x "$BIN_DIR/disco"
-info "Launcher: ~/.local/bin/disco"
+ln -sf "$BIN_DIR/disco" "$BIN_DIR/disco-toggle"
+info "Launcher: ~/.local/bin/disco and ~/.local/bin/disco-toggle"
 
 # ── udev rule ─────────────────────────────────────────────────────────────────
 section "Installing udev rule (requires sudo)"
@@ -123,14 +157,62 @@ systemctl --user enable disco.service
 systemctl --user restart disco.service
 info "Service enabled and started"
 
+# ── Keyboard shortcut (GNOME) ────────────────────────────────────────────────
+if command -v gsettings >/dev/null 2>&1 && [[ -n "${XDG_CURRENT_DESKTOP:-}" ]] && [[ "$XDG_CURRENT_DESKTOP" =~ GNOME ]]; then
+    section "Configuring keyboard shortcut"
+    "$VENV_PYTHON" - << SHORTCUT_SETUP || true
+import subprocess, ast
+
+def setup_shortcut(name, cmd, binding):
+    try:
+        raw = subprocess.check_output(['gsettings', 'get', 'org.gnome.settings-daemon.plugins.media-keys', 'custom-keybindings']).decode().strip()
+    except Exception:
+        return
+
+    bindings = ast.literal_eval(raw) if raw != '@as []' else []
+    target_path = None
+    for path in bindings:
+        schema = f'org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:{path}'
+        try:
+            curr_name = subprocess.check_output(['gsettings', 'get', schema, 'name']).decode().strip().strip("'")
+            curr_cmd = subprocess.check_output(['gsettings', 'get', schema, 'command']).decode().strip().strip("'")
+            if curr_name == name or 'disco toggle' in curr_cmd:
+                target_path = path
+                break
+        except Exception:
+            continue
+
+    if not target_path:
+        i = 0
+        while True:
+            candidate = f'/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/custom{i}/'
+            if candidate not in bindings:
+                target_path = candidate
+                break
+            i += 1
+        bindings.append(target_path)
+        subprocess.run(['gsettings', 'set', 'org.gnome.settings-daemon.plugins.media-keys', 'custom-keybindings', str(bindings)], check=True)
+
+    schema = f'org.gnome.settings-daemon.plugins.media-keys.custom-keybinding:{target_path}'
+    subprocess.run(['gsettings', 'set', schema, 'name', name], check=True)
+    subprocess.run(['gsettings', 'set', schema, 'command', cmd], check=True)
+    subprocess.run(['gsettings', 'set', schema, 'binding', binding], check=True)
+
+setup_shortcut('Toggle disco', '$BIN_DIR/disco toggle', '$DISCO_SHORTCUT')
+SHORTCUT_SETUP
+    info "Shortcut configured: Ctrl + Alt + D ($DISCO_SHORTCUT)"
+fi
+
 # ── Done ──────────────────────────────────────────────────────────────────────
 echo ""
 echo -e "${BOLD}${GREEN}✓ disco is installed and running!${NC}"
 echo ""
-echo "  Status:   systemctl --user status disco"
+echo "  Shortcut: Ctrl + Alt + D (toggle on/off)"
+echo "  Toggle:   disco toggle"
+echo "  Status:   disco status (or systemctl --user status disco)"
 echo "  Logs:     journalctl --user -u disco -f"
-echo "  Stop:     systemctl --user stop disco"
-echo "  Disable:  systemctl --user disable disco"
+echo "  Stop:     disco stop"
+echo "  Start:    disco start"
 echo "  Config:   $INSTALL_DIR/config.example.json"
 echo "  Remove:   curl -fsSL $BASE_URL/uninstall.sh | bash"
 echo ""

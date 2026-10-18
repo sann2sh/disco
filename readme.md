@@ -30,14 +30,28 @@ curl -fsSL https://raw.githubusercontent.com/sann2sh/disco/main/uninstall.sh | b
 
 ---
 
+## Keyboard Shortcut & Toggle
+
+- **Keyboard Shortcut**: Press **`Ctrl` + `Alt` + `D`** anytime to toggle disco on and off.
+  - A desktop notification will pop up showing whether disco is active or disabled.
+  - When disabled, your keyboard backlight is immediately restored to its normal state.
+
+- **Terminal Command**:
+  ```bash
+  disco toggle                       # toggle on / off
+  ```
+
+---
+
 ## Usage
 
 After install, disco runs silently in the background. Manage it with:
 
 ```bash
-systemctl --user status disco      # check if it's running
-systemctl --user stop disco        # stop it
-systemctl --user start disco       # start it again
+disco toggle                       # toggle reactive mode on/off
+disco status                       # check status (or: systemctl --user status disco)
+disco stop                         # stop it
+disco start                        # start it again
 journalctl --user -u disco -f      # view live logs
 ```
 
