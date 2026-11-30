@@ -1,7 +1,4 @@
 {
-  "_comment": "disco – audio-reactive ASUS TUF F15 keyboard backlight config",
-  "_comment2": "All fields are optional; omit any to use the built-in default.",
-
   "audio_source": null,
 
   "chunk_size": 512,
